@@ -164,13 +164,19 @@ class MainActivity : Activity() {
         }
         if (Splash.isNewBoot(this)) {
             resetTrip()
-            showStartupAnimation()
+            showStartupAnimation(waitForWindow = true)
         }
     }
 
+    /** La pantalla ya está a la vista (recibe el foco): recién ahí parte el logo del arranque. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) splash.onWindowShown()
+    }
+
     /** La radio se encendió (arranque o al despertar con la llave): logo y, cuando se va, barrido del velocímetro. */
-    private fun showStartupAnimation() {
-        splash.show()
+    private fun showStartupAnimation(waitForWindow: Boolean = false) {
+        splash.show(waitForWindow)
         if (splash.isShowing) splash.onHide = { gauge.sweep() } else gauge.sweep()
     }
 

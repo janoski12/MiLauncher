@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
@@ -28,7 +29,8 @@ import android.widget.TextView
  * Tocar la pantalla lo salta.
  *
  * Los diamantes se dibujan en DiamondsView (abajo) y "MITSUBISHI" es res/drawable-nodpi/logo_texto.png.
- * Para cambiar la duración, edita TOTAL_MS. Para desactivarlo, pon ENABLED = false.
+ * Para cambiar la duración, edita TOTAL_MS (se cuenta desde que el logo se ve en pantalla).
+ * Para desactivarlo, pon ENABLED = false.
  */
 class Splash(private val activity: Activity) {
 
@@ -39,7 +41,15 @@ class Splash(private val activity: Activity) {
 
     val isShowing get() = view != null
 
-    fun show() {
+    /** false mientras Android todavía no muestra la ventana del launcher (recién arrancada). */
+    private var windowShown = true
+    private var pendingStart: (() -> Unit)? = null
+
+    /**
+     * Muestra el logo. [waitForWindow] = true al crear la pantalla (arranque): la animación espera
+     * a que Android termine de mostrar el launcher, que en la radio recién encendida puede tardar.
+     */
+    fun show(waitForWindow: Boolean = false) {
         if (!ENABLED || view != null) return
         val root = activity.window.decorView as ViewGroup
 
@@ -90,21 +100,57 @@ class Splash(private val activity: Activity) {
         root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         view = overlay
 
-        // 1) Los diamantes llegan uno por uno: arriba, izquierda, derecha.
-        diamonds.start()
-        // 2) Aparece "MITSUBISHI".
+        // La animación parte recién cuando el logo se ve en pantalla. Al arrancar la radio,
+        // Android demora varios segundos en mostrar el launcher: si partiera antes, se vería
+        // el logo ya armado y quieto.
+        windowShown = !waitForWindow
         brand.alpha = 0f
-        brand.animate().alpha(1f).setStartDelay(1000).setDuration(500)
-            .setInterpolator(DecelerateInterpolator()).start()
-        // 3) Suben la línea roja y "LANCER GLX".
-        for (v in listOf(line, name)) {
-            v.alpha = 0f
-            v.translationY = 12 * dp
-            v.animate().alpha(1f).translationY(0f).setStartDelay(1300)
-                .setDuration(600).setInterpolator(DecelerateInterpolator()).start()
+        for (v in listOf(line, name)) v.alpha = 0f
+        whenVisible(overlay) {
+            // 1) Los diamantes llegan uno por uno: arriba, izquierda, derecha.
+            diamonds.start()
+            // 2) Aparece "MITSUBISHI".
+            brand.animate().alpha(1f).setStartDelay(1000).setDuration(500)
+                .setInterpolator(DecelerateInterpolator()).start()
+            // 3) Suben la línea roja y "LANCER GLX".
+            for (v in listOf(line, name)) {
+                v.translationY = 12 * dp
+                v.animate().alpha(1f).translationY(0f).setStartDelay(1300)
+                    .setDuration(600).setInterpolator(DecelerateInterpolator()).start()
+            }
+            overlay.postDelayed({ if (view === overlay) hide() }, TOTAL_MS - FADE_OUT_MS)
         }
+    }
 
-        overlay.postDelayed({ if (view === overlay) hide() }, TOTAL_MS - FADE_OUT_MS)
+    /**
+     * Ejecuta [start] cuando [v] ya se dibujó y la ventana ya está a la vista, con una pausa
+     * corta para que la radio termine de mostrar la pantalla (recién encendida va lenta).
+     */
+    private fun whenVisible(v: View, start: () -> Unit) {
+        val startDelay = if (windowShown) START_DELAY_MS else BOOT_DELAY_MS
+        val go: () -> Unit = {
+            pendingStart = null
+            v.postDelayed({ if (view === v) start() }, startDelay)
+        }
+        v.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                v.viewTreeObserver.removeOnPreDrawListener(this)
+                if (windowShown) {
+                    go()
+                } else {
+                    pendingStart = go
+                    // Por si Android nunca avisa que la ventana apareció: parte igual.
+                    v.postDelayed({ pendingStart?.invoke() }, MAX_WAIT_MS)
+                }
+                return true
+            }
+        })
+    }
+
+    /** La ventana del launcher terminó de aparecer (MainActivity lo avisa al recibir el foco). */
+    fun onWindowShown() {
+        windowShown = true
+        pendingStart?.invoke()
     }
 
     /** Desaparece con un fundido y deja ver la pantalla principal. */
@@ -122,6 +168,7 @@ class Splash(private val activity: Activity) {
     /** Quita el logo de inmediato (por ejemplo, si la pantalla se apaga mientras se muestra). */
     fun cancel() {
         onHide = null
+        pendingStart = null
         val v = view ?: return
         view = null
         v.animate().cancel()
@@ -132,6 +179,9 @@ class Splash(private val activity: Activity) {
         const val ENABLED = true
         const val TOTAL_MS = 3000L
         private const val FADE_OUT_MS = 500L
+        private const val MAX_WAIT_MS = 6000L     // lo más que se espera a que aparezca la ventana
+        private const val BOOT_DELAY_MS = 1000L   // al arrancar, más pausa: la radio va lenta
+        private const val START_DELAY_MS = 300L   // pantalla negra antes de que lleguen los diamantes
 
         /**
          * ¿La radio arrancó desde la última vez que se revisó? Usa el contador de encendidos
