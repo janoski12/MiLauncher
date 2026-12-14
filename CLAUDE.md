@@ -21,7 +21,8 @@ escribe los commits en español.
 - `Apps.kt`: lista de apps e íconos en caché (se invalida con avisos de instalación/desinstalación).
 - `AppsActivity.kt`: cajón con todas las apps.
 - `SwipeDetector.kt`: gesto de deslizar (derecha→izquierda abre el cajón; al revés lo cierra).
-- `Splash.kt`: logo de la marca (`res/drawable-nodpi/logo_marca.png`) al arrancar o despertar la radio.
+- `Splash.kt`: logo animado (diamantes dibujados + `res/drawable-nodpi/logo_texto.png`) al arrancar o despertar
+  la radio. La animación parte cuando el logo ya se ve en pantalla (al arrancar, Android demora en mostrarlo).
 - `TripComputer.kt`: km, tiempo y máxima del viaje (sin Android, para poder probarlo). El tiempo usa
   `SystemClock.elapsedRealtime()`, nunca la hora del día: la radio arranca con el reloj equivocado.
 - `MediaListenerService.kt`: servicio vacío para tener acceso a notificaciones (leer la canción).
