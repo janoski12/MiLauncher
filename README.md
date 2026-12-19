@@ -2,7 +2,7 @@
 
 Launcher propio para un **Mitsubishi Lancer GLX 2010 blanco**: oscuro, con rojo y detalles plateados, pensado para una pantalla de 9" horizontal (1280x720) y una radio con 2 GB de RAM. No usa librerías externas, así que es liviano.
 
-**Al encender la radio** los tres diamantes de Mitsubishi llegan uno por uno, aparece "MITSUBISHI" y luego "LANCER GLX". Dura 3 segundos (tocar la pantalla lo salta).
+**Al encender la radio** los tres diamantes de Mitsubishi llegan uno por uno, aparece "MITSUBISHI" y luego "LANCER GLX". Dura 3 segundos (tocar la pantalla lo salta). Si la radio abre la última app que usabas (Waze, música…), el logo sale encima y al irse queda esa app; para eso Mi Launcher necesita el permiso **Mostrar sobre otras apps** (ver Primera configuración, paso 5).
 
 Detalles del Lancer en la pantalla: una foto del auto entre el velocímetro y la música (con "LANCER GLX 2010" debajo), los tres diamantes rojos junto al nombre del auto y abajo del velocímetro, y el logo con la foto arriba del cajón de apps.
 
@@ -86,6 +86,8 @@ No se suben a git (están en `.gitignore`). Si no existe `keystore.properties`, 
    - En Android 13 o superior puede salir "Configuración restringida". Ve a *Ajustes > Apps > Mi Launcher*, toca el menú ⋮ > **Permitir configuración restringida** y vuelve a intentarlo.
    - Si tu radio no tiene ese ajuste, los botones de música funcionan igual. Solo no se verá el nombre de la canción.
 4. **Accesos rápidos:** se detectan solos. Si alguno abre la app equivocada o muestra "+", **mantenlo presionado** y elige la app (por ejemplo, la app de CarPlay de tu radio, que suele llamarse ZLink o Carlink).
+5. **Logo al encender:** la primera vez el launcher pregunta por **Mostrar sobre otras apps**. Toca **Permitir** y activa **Mi Launcher**. Sin este permiso, el logo solo se ve si al encender queda Mi Launcher al frente.
+   Si tocaste "Ahora no": *Ajustes > Apps > Mi Launcher > Mostrar sobre otras apps* (en algunas radios está en *Ajustes > Apps > Acceso especial*).
 
 ## Si la radio vuelve al launcher de fábrica al encender
 Pasa en algunas radios chinas. Instala **MacroDroid** y crea una macro:
