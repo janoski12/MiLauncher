@@ -91,11 +91,16 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_ON -> {
-                    // El viaje se reinicia aunque haya otra app en pantalla (Waze, CarPlay…);
-                    // el logo, en cambio, solo si el launcher se ve en los próximos segundos.
+                    // El viaje se reinicia aunque haya otra app en pantalla (Waze, CarPlay…).
                     resetTrip()
-                    screenOnAt = SystemClock.elapsedRealtime()
-                    if (resumed) showSplashIfPending()
+                    if (Splash.canDrawOverApps(context)) {
+                        // Con permiso, el logo sale encima de la app que la radio abra al encender.
+                        showStartupAnimation()
+                    } else {
+                        // Sin permiso, solo si el launcher se ve en los próximos segundos.
+                        screenOnAt = SystemClock.elapsedRealtime()
+                        if (resumed) showSplashIfPending()
+                    }
                 }
                 Intent.ACTION_SCREEN_OFF -> splash.cancel()
             }
@@ -258,6 +263,7 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         showSplashIfPending()
+        askOverAppsOnce()
         handler.post(minuteTicker)
         buildSlots()
         startGps()
@@ -344,6 +350,35 @@ class MainActivity : Activity() {
                 buildSlots(force = true)
             }
             .show()
+    }
+
+    /**
+     * Una sola vez: pide "Mostrar sobre otras apps". Sin ese permiso el logo de encendido no se ve
+     * cuando la radio abre otra app al encender (Waze, música…).
+     */
+    private fun askOverAppsOnce() {
+        if (splash.isShowing || Splash.canDrawOverApps(this) || generalPrefs.getBoolean("overlay_asked", false)) return
+        generalPrefs.edit().putBoolean("overlay_asked", true).apply()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.overlay_title)
+            .setMessage(R.string.overlay_message)
+            .setPositiveButton(R.string.overlay_allow) { _, _ -> openOverAppsSettings() }
+            .setNegativeButton(R.string.overlay_later, null)
+            .show()
+    }
+
+    private fun openOverAppsSettings() {
+        val uri = Uri.parse("package:$packageName")
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri))
+        } catch (e: Exception) {
+            // Algunas radios no tienen esa pantalla: se abre la ficha de la app.
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+            } catch (e2: Exception) {
+                Toast.makeText(this, R.string.overlay_missing, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun showFirstRunHint() {

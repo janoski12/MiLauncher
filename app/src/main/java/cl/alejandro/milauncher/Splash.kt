@@ -6,13 +6,16 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
@@ -24,7 +27,9 @@ import android.widget.TextView
 /**
  * Logo de la marca a pantalla completa al encender la radio, con "LANCER GLX" debajo.
  *
- * Se dibuja encima de la pantalla principal (no es otra Activity, así es instantáneo y liviano):
+ * Con el permiso "Mostrar sobre otras apps" se dibuja en una ventana encima de cualquier app (la radio
+ * suele abrir al encender la última app usada: el logo aparece encima y al irse queda esa app).
+ * Sin el permiso se dibuja encima de la pantalla principal y solo se ve si el launcher está al frente.
  * los diamantes llegan uno por uno, luego el texto, se queda unos segundos y desaparece.
  * Tocar la pantalla lo salta.
  *
@@ -35,6 +40,7 @@ import android.widget.TextView
 class Splash(private val activity: Activity) {
 
     private var view: View? = null
+    private var detach: (() -> Unit)? = null   // quita el logo de la pantalla
 
     /** Se llama cuando el logo empieza a desaparecer (para el barrido del velocímetro). */
     var onHide: (() -> Unit)? = null
@@ -51,7 +57,6 @@ class Splash(private val activity: Activity) {
      */
     fun show(waitForWindow: Boolean = false) {
         if (!ENABLED || view != null) return
-        val root = activity.window.decorView as ViewGroup
 
         val dp = activity.resources.displayMetrics.density
         val screenH = activity.resources.displayMetrics.heightPixels
@@ -97,7 +102,12 @@ class Splash(private val activity: Activity) {
             addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             setOnClickListener { hide() }
         }
-        root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val overApps = canDrawOverApps(activity) && addOverApps(overlay)
+        if (!overApps) {
+            val root = activity.window.decorView as ViewGroup
+            root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            detach = { root.removeView(overlay) }
+        }
         view = overlay
 
         // La animación parte recién cuando el logo se ve en pantalla. Al arrancar la radio,
@@ -106,7 +116,7 @@ class Splash(private val activity: Activity) {
         windowShown = !waitForWindow
         brand.alpha = 0f
         for (v in listOf(line, name)) v.alpha = 0f
-        whenVisible(overlay) {
+        whenVisible(overlay, overApps) {
             // 1) Los diamantes llegan uno por uno: arriba, izquierda, derecha.
             diamonds.start()
             // 2) Aparece "MITSUBISHI".
@@ -122,11 +132,43 @@ class Splash(private val activity: Activity) {
         }
     }
 
+    /** Pone el logo en una ventana encima de todas las apps. false si la radio no lo deja. */
+    private fun addOverApps(overlay: View): Boolean {
+        val wm = activity.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+            // Sin foco: el teclado y los botones del volante siguen yendo a la app de abajo.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            PixelFormat.OPAQUE
+        )
+        return try {
+            wm.addView(overlay, params)
+            detach = {
+                try {
+                    wm.removeView(overlay)
+                } catch (e: Exception) {
+                }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /**
      * Ejecuta [start] cuando [v] ya se dibujó y la ventana ya está a la vista, con una pausa
      * corta para que la radio termine de mostrar la pantalla (recién encendida va lenta).
+     * [overApps]: el logo está encima de todo; al arrancar solo hay que esperar a que termine
+     * la animación de encendido de la radio.
      */
-    private fun whenVisible(v: View, start: () -> Unit) {
+    private fun whenVisible(v: View, overApps: Boolean, start: () -> Unit) {
         val startDelay = if (windowShown) START_DELAY_MS else BOOT_DELAY_MS
         val go: () -> Unit = {
             pendingStart = null
@@ -137,6 +179,8 @@ class Splash(private val activity: Activity) {
                 v.viewTreeObserver.removeOnPreDrawListener(this)
                 if (windowShown) {
                     go()
+                } else if (overApps) {
+                    afterBootAnimation(v, go)
                 } else {
                     pendingStart = go
                     // Por si Android nunca avisa que la ventana apareció: parte igual.
@@ -145,6 +189,15 @@ class Splash(private val activity: Activity) {
                 return true
             }
         })
+    }
+
+    /** Espera (sin trabar la pantalla) a que termine la animación de encendido de la radio. */
+    private fun afterBootAnimation(v: View, done: () -> Unit) {
+        Thread {
+            val until = SystemClock.elapsedRealtime() + MAX_WAIT_MS
+            while (SystemClock.elapsedRealtime() < until && bootAnimationRunning()) Thread.sleep(200)
+            v.post(done)
+        }.start()
     }
 
     /** La ventana del launcher terminó de aparecer (MainActivity lo avisa al recibir el foco). */
@@ -160,8 +213,10 @@ class Splash(private val activity: Activity) {
         onHide?.invoke()
         onHide = null
         v.isClickable = false
+        val remove = detach   // propio de este logo (puede mostrarse otro mientras este se va)
+        detach = null
         v.animate().alpha(0f).setDuration(FADE_OUT_MS).setInterpolator(AccelerateInterpolator())
-            .withEndAction { (v.parent as? ViewGroup)?.removeView(v) }
+            .withEndAction { remove?.invoke() }
             .start()
     }
 
@@ -172,7 +227,8 @@ class Splash(private val activity: Activity) {
         val v = view ?: return
         view = null
         v.animate().cancel()
-        (v.parent as? ViewGroup)?.removeView(v)
+        detach?.invoke()
+        detach = null
     }
 
     companion object {
@@ -182,6 +238,19 @@ class Splash(private val activity: Activity) {
         private const val MAX_WAIT_MS = 6000L     // lo más que se espera a que aparezca la ventana
         private const val BOOT_DELAY_MS = 1000L   // al arrancar, más pausa: la radio va lenta
         private const val START_DELAY_MS = 300L   // pantalla negra antes de que lleguen los diamantes
+
+        /** ¿Tiene el permiso "Mostrar sobre otras apps"? (para ver el logo aunque se abra otra app) */
+        fun canDrawOverApps(context: Context) = Settings.canDrawOverlays(context)
+
+        /** ¿Se está viendo todavía la animación de encendido de Android / de la radio? */
+        private fun bootAnimationRunning(): Boolean = try {
+            val p = Runtime.getRuntime().exec(arrayOf("getprop", "init.svc.bootanim"))
+            val state = p.inputStream.bufferedReader().use { it.readText() }.trim()
+            p.waitFor()
+            state == "running"
+        } catch (e: Exception) {
+            false
+        }
 
         /**
          * ¿La radio arrancó desde la última vez que se revisó? Usa el contador de encendidos

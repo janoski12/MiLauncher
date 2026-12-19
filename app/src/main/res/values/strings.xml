@@ -36,5 +36,10 @@
     <string name="pick_app_title">Elige la app para \"%1$s\"</string>
     <string name="automatic">Automático (detectar solo)</string>
     <string name="cannot_open">No se pudo abrir la app</string>
+    <string name="overlay_title">Logo al encender</string>
+    <string name="overlay_message">Si al encender la radio se abre otra app, el logo no se ve. Para que salga siempre, permite \"Mostrar sobre otras apps\" para Mi Launcher.</string>
+    <string name="overlay_allow">Permitir</string>
+    <string name="overlay_later">Ahora no</string>
+    <string name="overlay_missing">Tu radio no muestra ese ajuste. Búscalo en Ajustes > Apps > Mi Launcher.</string>
     <string name="slot_hint">Mantén presionado un botón para cambiar su app</string>
 </resources>
